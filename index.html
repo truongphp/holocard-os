@@ -87,19 +87,6 @@
       overflow: hidden;
     }
 
-    /* Hidden YouTube Audio Host (200x200 in-viewport so iOS Safari WebKit never blocks playback) */
-    #ytHost {
-      position: fixed;
-      width: 200px;
-      height: 200px;
-      left: 0;
-      bottom: 0;
-      z-index: -1;
-      opacity: 0.001;
-      pointer-events: none;
-      overflow: hidden;
-    }
-
     /* Generative Organic Branch Canvas (antfu.me inspired — auto-halts at 0% idle CPU) */
     #artCanvas {
       position: fixed;
@@ -129,7 +116,7 @@
       max-width: 500px;
       min-height: 100dvh;
       margin: 0 auto;
-      padding: calc(18px + var(--safe-top)) 22px calc(92px + var(--safe-bottom));
+      padding: calc(18px + var(--safe-top)) 22px calc(124px + var(--safe-bottom));
       display: flex;
       flex-direction: column;
       transform-origin: center top;
@@ -410,18 +397,38 @@
       font-family: 'Dancing Script', cursive;
       font-size: 18.5px;
       font-weight: 500;
-      line-height: 1.35;
+      line-height: 1.38;
       color: var(--accent);
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 0.28em;
+      row-gap: 1px;
+    }
+
+    .lyric-word {
+      display: inline-block;
       opacity: 0;
       filter: blur(4px);
       transform: translateY(5px);
-      transition: opacity 0.65s var(--ease-out), filter 0.65s var(--ease-out), transform 0.65s var(--ease-out);
+      transition:
+        opacity 0.58s var(--ease-out),
+        filter 0.58s var(--ease-out),
+        transform 0.58s var(--ease-out);
+      transition-delay: var(--wd, 0ms);
     }
 
-    .lyric-text.visible {
+    .lyric-text.visible .lyric-word {
       opacity: 0.96;
       filter: blur(0);
       transform: translateY(0);
+    }
+
+    .lyric-text.is-hint {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-3);
+      letter-spacing: 0.01em;
     }
 
     .hairline {
@@ -709,7 +716,7 @@
     /* Footer with Handwritten Signature "Văn Trường" */
     .site-footer {
       margin-top: auto;
-      padding: 26px 10px 0;
+      padding: 28px 10px 10px;
       display: flex;
       align-items: baseline;
       justify-content: space-between;
@@ -1035,7 +1042,7 @@
   </style>
 </head>
 <body>
-  <div id="ytHost" aria-hidden="true"><div id="ytPlayer"></div></div>
+  <audio id="bgAudio" src="./music.mp3" preload="auto" loop playsinline></audio>
   <canvas id="artCanvas" aria-hidden="true"></canvas>
   <div id="cursorGlow" aria-hidden="true"></div>
 
@@ -1751,194 +1758,204 @@ Khánh</textarea>
         resizeTimer = setTimeout(startOrganicArt, 260);
       });
 
-      /* ===== 3. Soft Background Music (100 Years Love — Official Audio) + Chill Mood Calligraphy Lyrics ===== */
-      const YT_VIDEO_ID = "iOSgevKhWRQ";
-      const TARGET_VOLUME = 25; // Gentle low volume (25% on desktop/Android; hardware volume on iOS)
+      /* ===== 3. Native Soft Background Music (./music.mp3) + Word-by-Word Synced Calligraphy Lyrics ===== */
+      const TARGET_VOLUME = 0.7; // Baked -6dB in music.mp3 (~35-40% quieter on iOS too) + gentle 0.7x on desktop/Android
+      const bgAudio = document.getElementById("bgAudio");
       const btnMusic = document.getElementById("btnMusic");
       const avatarRing = document.getElementById("avatarRing");
       const lyricDrawer = document.getElementById("lyricDrawer");
       const lyricText = document.getElementById("lyricText");
 
-      const MOOD_LYRICS = [
-        "100 Years Love — NamDuc",
-        "Vài cơn nắng phiêu du theo làn khói mong manh",
-        "Là công chúa hay nàng tiên nữ ở trong tranh",
-        "Gió cuốn mây mang theo tình ta đến mây ngàn",
-        "Để anh hát cho em những giai điệu ngân vang",
-        "Nàng ơi em có muốn theo anh, ta về chốn phương xa",
-        "Về một nơi yên bình mà chỉ có đôi ta",
-        "Lá khẽ đong đưa trên cành cây chốn xa xăm",
-        "Em có muốn theo anh, ta về chốn trăm năm"
+      const LYRICS = [
+        { t: 0.0,  end: 14.2, text: "100 Years Love — NamDuc" },
+        { t: 14.5, end: 18.2, text: "Vài cơn nắng phiêu du theo làn khói mong manh" },
+        { t: 18.3, end: 22.0, text: "Là công chúa hay nàng tiên nữ ở trong tranh" },
+        { t: 22.1, end: 25.8, text: "Gió cuốn mây mang theo tình ta đến mây ngàn" },
+        { t: 25.9, end: 29.6, text: "Để anh hát cho em những giai điệu ngân vang" },
+        { t: 29.7, end: 33.3, text: "Nàng ơi em có muốn theo anh, ta về chốn phương xa" },
+        { t: 33.4, end: 37.1, text: "Về một nơi yên bình mà chỉ có đôi ta" },
+        { t: 37.2, end: 40.9, text: "Lá khẽ đong đưa trên cành cây chốn xa xăm" },
+        { t: 41.0, end: 44.5, text: "Em có muốn theo anh, ta về chốn trăm năm" },
+        { t: 44.6, end: 48.3, text: "Vài cơn nắng phiêu du theo làn khói mong manh" },
+        { t: 48.4, end: 52.1, text: "Là công chúa hay nàng tiên nữ ở trong tranh" },
+        { t: 52.2, end: 55.8, text: "Gió cuốn mây mang theo tình ta đến mây ngàn" },
+        { t: 55.9, end: 58.7, text: "Để anh hát cho em những giai điệu ngân vang" }
       ];
 
-      let ytPlayer = null;
-      let ytReady = false;
       let isPlaying = false;
-      let isLoadingMusic = false;
-      let lyricIdx = 0;
-      let lyricCycleTimer = null;
-      let lyricFadeTimer = null;
+      let userPaused = false;
+      let activeLineIdx = -1;
+      let lyricRafTimer = null;
+      let lyricRenderTimer = null;
       let fadeTimer = null;
-      let playWatchdog = null;
 
-      function clearLyricTimers() {
-        clearTimeout(lyricCycleTimer);
-        clearTimeout(lyricFadeTimer);
-        lyricCycleTimer = null;
-        lyricFadeTimer = null;
-      }
-
-      function showMoodLine(index) {
-        if (!isPlaying) return;
-        clearTimeout(lyricFadeTimer);
+      function renderWordByWord(lineObj, isHint) {
+        clearTimeout(lyricRenderTimer);
         lyricText.classList.remove("visible");
-        lyricFadeTimer = setTimeout(() => {
-          if (!isPlaying) return;
-          lyricText.textContent = MOOD_LYRICS[index];
-          requestAnimationFrame(() => {
-            if (isPlaying) lyricText.classList.add("visible");
+        lyricText.classList.toggle("is-hint", Boolean(isHint));
+
+        lyricRenderTimer = setTimeout(() => {
+          if (!isHint && !isPlaying) return;
+          lyricText.textContent = "";
+          const words = lineObj.text.split(" ");
+          const spanMs = isHint
+            ? 45
+            : Math.min(260, Math.max(120, Math.floor(((lineObj.end - lineObj.t) * 620) / Math.max(1, words.length))));
+          const frag = document.createDocumentFragment();
+          words.forEach((word, i) => {
+            const span = document.createElement("span");
+            span.className = "lyric-word";
+            span.style.setProperty("--wd", (i * spanMs) + "ms");
+            span.textContent = word;
+            frag.appendChild(span);
           });
-        }, 260);
-
-        const holdMs = index === 0 ? 3400 : 5200;
-        clearTimeout(lyricCycleTimer);
-        lyricCycleTimer = setTimeout(() => {
-          if (!isPlaying) return;
-          lyricIdx = (index + 1) % MOOD_LYRICS.length;
-          showMoodLine(lyricIdx);
-        }, holdMs);
-      }
-
-      function fadeVolumeIn() {
-        if (!ytPlayer || typeof ytPlayer.setVolume !== "function") return;
-        clearInterval(fadeTimer);
-        let vol = 4;
-        ytPlayer.setVolume(vol);
-        fadeTimer = setInterval(() => {
-          if (!isPlaying && !isLoadingMusic) {
-            clearInterval(fadeTimer);
-            return;
-          }
-          vol += 3;
-          if (vol >= TARGET_VOLUME) {
-            ytPlayer.setVolume(TARGET_VOLUME);
-            clearInterval(fadeTimer);
-          } else {
-            ytPlayer.setVolume(vol);
-          }
+          lyricText.appendChild(frag);
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (isHint || isPlaying) lyricText.classList.add("visible");
+            });
+          });
         }, 120);
       }
 
-      function setMusicLoading(loading) {
-        isLoadingMusic = loading;
-        btnMusic.classList.toggle("is-loading", loading);
-        clearTimeout(playWatchdog);
-        if (loading) {
-          playWatchdog = setTimeout(() => {
-            if (isLoadingMusic && !isPlaying) {
-              setMusicLoading(false);
-              clearInterval(fadeTimer);
-              showToast("Chạm lại lần nữa để phát nhạc");
-            }
-          }, 6000);
+      function syncLyrics() {
+        if (!isPlaying || !bgAudio) return;
+        const sec = bgAudio.currentTime || 0;
+        let idx = 0;
+        for (let i = 0; i < LYRICS.length; i++) {
+          if (sec >= LYRICS[i].t) idx = i;
         }
+        if (idx !== activeLineIdx) {
+          activeLineIdx = idx;
+          renderWordByWord(LYRICS[idx], false);
+        }
+      }
+
+      function fadeAudioIn() {
+        clearInterval(fadeTimer);
+        try {
+          let vol = 0.12;
+          bgAudio.volume = vol;
+          fadeTimer = setInterval(() => {
+            if (!isPlaying) { clearInterval(fadeTimer); return; }
+            vol = Math.min(TARGET_VOLUME, vol + 0.08);
+            bgAudio.volume = vol;
+            if (vol >= TARGET_VOLUME) clearInterval(fadeTimer);
+          }, 90);
+        } catch (e) {}
       }
 
       function setMusicUI(playing) {
         isPlaying = playing;
-        setMusicLoading(false);
+        btnMusic.classList.remove("is-loading");
         btnMusic.classList.toggle("is-playing", playing);
         btnMusic.setAttribute("aria-pressed", String(playing));
         avatarRing.classList.toggle("is-playing", playing);
         avatarRing.setAttribute("aria-pressed", String(playing));
-        lyricDrawer.classList.toggle("is-open", playing);
-        clearLyricTimers();
+        clearInterval(lyricRafTimer);
+        clearTimeout(lyricRenderTimer);
+
         if (playing) {
-          lyricIdx = 0;
-          showMoodLine(0);
+          lyricDrawer.classList.add("is-open");
+          activeLineIdx = -1;
+          syncLyrics();
+          lyricRafTimer = setInterval(syncLyrics, 140);
         } else {
           clearInterval(fadeTimer);
+          activeLineIdx = -1;
+          lyricDrawer.classList.remove("is-open");
           lyricText.classList.remove("visible");
         }
       }
 
-      /* Preload YouTube IFrame API asynchronously so playVideo() runs synchronously on tap */
-      window.onYouTubeIframeAPIReady = function () {
-        const originParam = window.location.origin && window.location.origin.startsWith("http")
-          ? window.location.origin
-          : undefined;
-        ytPlayer = new window.YT.Player("ytPlayer", {
-          width: "200",
-          height: "200",
-          videoId: YT_VIDEO_ID,
-          playerVars: {
-            autoplay: 0,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            loop: 1,
-            playlist: YT_VIDEO_ID,
-            playsinline: 1,
-            rel: 0,
-            modestbranding: 1,
-            origin: originParam
-          },
-          events: {
-            onReady: function () {
-              ytReady = true;
-              try { ytPlayer.setVolume(TARGET_VOLUME); } catch (e) {}
-            },
-            onStateChange: function (e) {
-              if (!window.YT) return;
-              if (e.data === window.YT.PlayerState.PLAYING) {
-                if (!isPlaying) setMusicUI(true);
-              } else if (e.data === window.YT.PlayerState.PAUSED || e.data === window.YT.PlayerState.ENDED) {
-                if (isPlaying || isLoadingMusic) setMusicUI(false);
-              }
-            },
-            onError: function () {
-              setMusicUI(false);
-              showToast("Không phát được nhạc lúc này");
-            }
-          }
-        });
-      };
+      function showAutoplayHint() {
+        if (isPlaying || userPaused) return;
+        lyricDrawer.classList.add("is-open");
+        renderWordByWord({ text: "Chạm nhẹ để bật nhạc · 100 Years Love", t: 0, end: 2 }, true);
+      }
 
-      const ytScript = document.createElement("script");
-      ytScript.src = "https://www.youtube.com/iframe_api";
-      ytScript.async = true;
-      document.head.appendChild(ytScript);
-
-      function toggleMusic() {
-        haptic();
-        if (!ytReady || !ytPlayer) {
-          showToast("Đang chuẩn bị nhạc, chạm lại sau 1 giây");
-          return;
-        }
+      function startPlayback() {
+        if (!bgAudio) return Promise.resolve(false);
+        userPaused = false;
         try {
-          if (isPlaying || isLoadingMusic) {
-            clearInterval(fadeTimer);
-            ytPlayer.pauseVideo();
-            setMusicUI(false);
-          } else {
-            setMusicLoading(true);
-            ytPlayer.unMute();
-            fadeVolumeIn();
-            ytPlayer.playVideo();
+          bgAudio.volume = TARGET_VOLUME;
+          const p = bgAudio.play();
+          if (p && typeof p.then === "function") {
+            return p.then(() => {
+              setMusicUI(true);
+              fadeAudioIn();
+              return true;
+            }).catch(() => false);
           }
+          setMusicUI(true);
+          return Promise.resolve(true);
         } catch (e) {
-          setMusicUI(false);
-          showToast("Không bật được nhạc");
+          return Promise.resolve(false);
         }
       }
 
-      btnMusic.addEventListener("click", toggleMusic);
-      avatarRing.addEventListener("click", toggleMusic);
+      function toggleMusic() {
+        haptic();
+        if (isPlaying) {
+          userPaused = true;
+          clearInterval(fadeTimer);
+          bgAudio.pause();
+          setMusicUI(false);
+        } else {
+          startPlayback().then((ok) => {
+            if (!ok) showToast("Không phát được music.mp3 — kiểm tra tệp trên repo");
+          });
+        }
+      }
+
+      bgAudio.addEventListener("timeupdate", syncLyrics);
+      bgAudio.addEventListener("pause", () => { if (isPlaying) setMusicUI(false); });
+      bgAudio.addEventListener("play", () => { if (!isPlaying) setMusicUI(true); });
+      bgAudio.addEventListener("error", () => {
+        setMusicUI(false);
+        showToast("Chưa tìm thấy tệp music.mp3 cùng thư mục");
+      });
+
+      btnMusic.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleMusic();
+      });
+      avatarRing.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleMusic();
+      });
       avatarRing.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           toggleMusic();
         }
+      });
+
+      /* Try autoplay immediately; if Safari/Chrome blocks unmuted autoplay, unlock on first tap/scroll anywhere */
+      function armFirstTouchUnlock() {
+        showAutoplayHint();
+        const unlock = (ev) => {
+          if (userPaused || isPlaying) { cleanup(); return; }
+          if (ev.target && ev.target.closest && (ev.target.closest("#btnMusic") || ev.target.closest("#avatarRing"))) {
+            cleanup();
+            return;
+          }
+          startPlayback().then((ok) => {
+            if (ok) cleanup();
+          });
+        };
+        const cleanup = () => {
+          window.removeEventListener("pointerdown", unlock, true);
+          window.removeEventListener("touchstart", unlock, true);
+          window.removeEventListener("keydown", unlock, true);
+        };
+        window.addEventListener("pointerdown", unlock, { capture: true, passive: true });
+        window.addEventListener("touchstart", unlock, { capture: true, passive: true });
+        window.addEventListener("keydown", unlock, { capture: true, passive: true });
+      }
+
+      startPlayback().then((ok) => {
+        if (!ok) armFirstTouchUnlock();
       });
 
       /* ===== 4. Subtle Cursor Glow (Desktop fine pointer) ===== */
