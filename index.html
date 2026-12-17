@@ -83,8 +83,86 @@
       overflow-x: hidden;
     }
 
-    body.modal-open {
+    body.modal-open,
+    body.intro-open {
       overflow: hidden;
+    }
+
+    /* Minimal Intro Tap-to-Enter Gate */
+    .intro-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      background: rgba(9, 9, 11, 0.86);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: opacity 0.48s var(--ease-out), transform 0.48s var(--ease-out), filter 0.48s var(--ease-out);
+    }
+
+    .intro-gate.is-leaving {
+      opacity: 0;
+      transform: scale(1.03);
+      filter: blur(8px);
+    }
+
+    .intro-gate[hidden] {
+      display: none !important;
+    }
+
+    .intro-avatar-ring {
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      padding: 3px;
+      background: linear-gradient(135deg, rgba(229, 195, 132, 0.95), rgba(255, 244, 222, 0.72), rgba(229, 195, 132, 0.95));
+      box-shadow:
+        0 0 22px rgba(229, 195, 132, 0.36),
+        0 0 44px rgba(229, 195, 132, 0.16);
+      animation: haloBreathe 2.8s ease-in-out infinite;
+    }
+
+    .intro-avatar-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      padding: 2.5px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    .intro-sig {
+      font-family: 'WindSong', 'Dancing Script', cursive;
+      font-size: 36px;
+      font-weight: 500;
+      line-height: 1.15;
+      color: var(--text-1);
+      letter-spacing: 0.01em;
+      margin-top: 2px;
+      text-shadow: 0 2px 18px rgba(229, 195, 132, 0.22);
+    }
+
+    @keyframes ctaSoftPulse {
+      0%, 100% { opacity: 0.68; transform: translateY(0); }
+      50% { opacity: 1; transform: translateY(-2px); }
+    }
+
+    .intro-cta {
+      margin-top: 6px;
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      animation: ctaSoftPulse 2.4s ease-in-out infinite;
     }
 
     /* Generative Organic Branch Canvas (antfu.me inspired — auto-halts at 0% idle CPU) */
@@ -423,13 +501,7 @@
       transform: translateY(0);
     }
 
-    .lyric-text.is-hint {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      font-size: 12px;
-      font-weight: 400;
-      color: var(--text-3);
-      letter-spacing: 0.01em;
-    }
+
 
     .hairline {
       height: 1px;
@@ -713,30 +785,24 @@
       color: var(--text-3);
     }
 
-    /* Footer with Handwritten Signature "Văn Trường" */
+    /* Footer with Right-Aligned Handwritten Signature "Văn Trường" */
     .site-footer {
       margin-top: auto;
       padding: 28px 10px 10px;
       display: flex;
       align-items: baseline;
-      justify-content: space-between;
+      justify-content: flex-end;
       color: var(--text-3);
     }
 
     .footer-sig {
       font-family: 'WindSong', 'Dancing Script', cursive;
-      font-size: 21px;
+      font-size: 22px;
       font-weight: 500;
       color: var(--text-2);
       letter-spacing: 0.01em;
       line-height: 1;
       opacity: 0.88;
-    }
-
-    .footer-year {
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 11px;
-      color: var(--text-3);
     }
 
     /* Minimal Floating Dock */
@@ -1034,6 +1100,8 @@
         transition-duration: 0.01ms !important;
       }
       .avatar-ring.is-playing,
+      .intro-avatar-ring,
+      .intro-cta,
       .eq-btn.is-playing .eq-bar,
       .eq-btn.is-loading {
         animation: none !important;
@@ -1041,7 +1109,18 @@
     }
   </style>
 </head>
-<body>
+<body class="intro-open">
+  <!-- Tap-to-Enter Minimal Intro Gate -->
+  <div id="introGate" class="intro-gate" role="button" tabindex="0" aria-label="Chạm để mở trang và bật nhạc">
+    <div class="intro-avatar-ring">
+      <div class="intro-avatar-inner">
+        <img id="introAvatarImg" src="" alt="Văn Trường" width="86" height="86" class="avatar-img" decoding="async" />
+      </div>
+    </div>
+    <span class="intro-sig">Văn Trường</span>
+    <span class="intro-cta">Chạm để mở</span>
+  </div>
+
   <canvas id="artCanvas" aria-hidden="true"></canvas>
   <div id="cursorGlow" aria-hidden="true"></div>
 
@@ -1416,10 +1495,9 @@
       </section>
     </div>
 
-    <!-- Footer with Handwritten Signature "Văn Trường" -->
+    <!-- Footer with Right-Aligned Handwritten Signature "Văn Trường" -->
     <footer class="site-footer blur-in d4">
       <span class="footer-sig">Văn Trường</span>
-      <span class="footer-year">Hải Phòng · 2026</span>
     </footer>
   </main>
 
@@ -1614,13 +1692,15 @@ Khánh</textarea>
     (function () {
       "use strict";
 
-      /* Sync single embedded WebP avatar to favicon & apple-touch-icon */
+      /* Sync single embedded WebP avatar to favicon, apple-touch-icon & intro gate (0 extra KB) */
       const avatarImgEl = document.getElementById("avatarImg");
       if (avatarImgEl && avatarImgEl.src) {
         const fav = document.getElementById("dynFavicon");
         const appIcon = document.getElementById("dynAppleIcon");
+        const introAvatar = document.getElementById("introAvatarImg");
         if (fav) fav.href = avatarImgEl.src;
         if (appIcon) appIcon.href = avatarImgEl.src;
+        if (introAvatar) introAvatar.src = avatarImgEl.src;
       }
 
       const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1761,7 +1841,7 @@ Khánh</textarea>
       // Uses fetch() + AudioContext + GainNode so iOS Safari works without HTTP 206 Range headers
       // AND obeys real software volume reduction on iPhone Safari.
       const MUSIC_URL = "./music.mp3";
-      const TARGET_GAIN = 0.42; // ~ -7.5dB gentle volume on original 2.36MB music.mp3 (works on iPhone Safari too)
+      const TARGET_GAIN = 0.20; // ~ -14dB soft cafe-chill volume on original 2.36MB music.mp3 (works on iPhone Safari too)
       const btnMusic = document.getElementById("btnMusic");
       const avatarRing = document.getElementById("avatarRing");
       const lyricDrawer = document.getElementById("lyricDrawer");
@@ -1797,7 +1877,6 @@ Khánh</textarea>
       let activeLineIdx = -1;
       let lyricRafTimer = null;
       let lyricRenderTimer = null;
-      let unlockArmed = false;
 
       // Pre-fetch raw MP3 bytes immediately on load (normal HTTP 200 GET, zero AudioContext hang)
       rawAudioPromise = fetch(MUSIC_URL)
@@ -1879,18 +1958,15 @@ Khánh</textarea>
         return decodePromise;
       }
 
-      function renderWordByWord(lineObj, isHint) {
+      function renderWordByWord(lineObj) {
         clearTimeout(lyricRenderTimer);
         lyricText.classList.remove("visible");
-        lyricText.classList.toggle("is-hint", Boolean(isHint));
 
         lyricRenderTimer = setTimeout(() => {
-          if (!isHint && !isPlaying) return;
+          if (!isPlaying) return;
           lyricText.textContent = "";
           const words = lineObj.text.split(" ");
-          const spanMs = isHint
-            ? 45
-            : Math.min(260, Math.max(120, Math.floor(((lineObj.end - lineObj.t) * 620) / Math.max(1, words.length))));
+          const spanMs = Math.min(260, Math.max(120, Math.floor(((lineObj.end - lineObj.t) * 620) / Math.max(1, words.length))));
           const frag = document.createDocumentFragment();
           words.forEach((word, i) => {
             const span = document.createElement("span");
@@ -1902,7 +1978,7 @@ Khánh</textarea>
           lyricText.appendChild(frag);
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-              if (isHint || isPlaying) lyricText.classList.add("visible");
+              if (isPlaying) lyricText.classList.add("visible");
             });
           });
         }, 110);
@@ -1917,7 +1993,7 @@ Khánh</textarea>
         }
         if (idx !== activeLineIdx) {
           activeLineIdx = idx;
-          renderWordByWord(LYRICS[idx], false);
+          renderWordByWord(LYRICS[idx]);
         }
       }
 
@@ -1942,12 +2018,6 @@ Khánh</textarea>
           lyricDrawer.classList.remove("is-open");
           lyricText.classList.remove("visible");
         }
-      }
-
-      function showAutoplayHint() {
-        if (isPlaying || isLoading || userPaused) return;
-        lyricDrawer.classList.add("is-open");
-        renderWordByWord({ text: "Chạm nhẹ để bật nhạc · 100 Years Love", t: 0, end: 2 }, true);
       }
 
       function startPlayback(fromUserGesture) {
@@ -1992,8 +2062,8 @@ Khánh</textarea>
             const offset = pausedAtSec % buf.duration;
             const now = ctx.currentTime;
             gainNode.gain.cancelScheduledValues(now);
-            gainNode.gain.setValueAtTime(0.01, now);
-            gainNode.gain.linearRampToValueAtTime(TARGET_GAIN, now + 0.7);
+            gainNode.gain.setValueAtTime(0.005, now);
+            gainNode.gain.linearRampToValueAtTime(TARGET_GAIN, now + 0.8);
 
             src.start(0, offset);
             sourceNode = src;
@@ -2050,38 +2120,38 @@ Khánh</textarea>
         }
       });
 
-      /* Try immediate autoplay only when browser already grants running AudioContext; otherwise unlock on first tap */
-      function armFirstTouchUnlock() {
-        if (unlockArmed) return;
-        unlockArmed = true;
-        showAutoplayHint();
-        let fired = false;
-        const cleanup = () => {
-          unlockArmed = false;
-          window.removeEventListener("touchend", unlock, true);
-          window.removeEventListener("click", unlock, true);
-          window.removeEventListener("keydown", unlock, true);
-        };
-        const unlock = (ev) => {
-          if (fired || userPaused || isPlaying || isLoading) { cleanup(); return; }
-          if (ev.target && ev.target.closest && (ev.target.closest("#btnMusic") || ev.target.closest("#avatarRing"))) {
-            cleanup();
-            return;
-          }
-          fired = true;
-          cleanup();
-          startPlayback(true).then((ok) => {
-            if (!ok && !userPaused) armFirstTouchUnlock();
-          });
-        };
-        window.addEventListener("touchend", unlock, true);
-        window.addEventListener("click", unlock, true);
-        window.addEventListener("keydown", unlock, true);
+      /* Tap-to-Enter Intro Gate: unlocks Web Audio 100% on iOS Safari & TikTok WebView without ghost clicks */
+      const introGate = document.getElementById("introGate");
+      let introDismissed = false;
+
+      function enterSiteFromIntro(ev) {
+        if (introDismissed) return;
+        introDismissed = true;
+        if (ev) ev.stopPropagation();
+        haptic();
+        startPlayback(true);
+        document.body.classList.remove("intro-open");
+        if (introGate) {
+          introGate.classList.add("is-leaving");
+          // Keep pointer-events active briefly (140ms) to swallow any trailing iOS tap, then release & hide
+          setTimeout(() => {
+            introGate.style.pointerEvents = "none";
+          }, 140);
+          setTimeout(() => {
+            introGate.hidden = true;
+          }, 500);
+        }
       }
 
-      startPlayback(false).then((ok) => {
-        if (!ok) armFirstTouchUnlock();
-      });
+      if (introGate) {
+        introGate.addEventListener("click", enterSiteFromIntro);
+        introGate.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            enterSiteFromIntro(e);
+          }
+        });
+      }
 
       /* ===== 4. Subtle Cursor Glow (Desktop fine pointer) ===== */
       if (finePointer && !reducedMotion) {
