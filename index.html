@@ -1042,7 +1042,6 @@
   </style>
 </head>
 <body>
-  <audio id="bgAudio" src="./music.mp3" preload="auto" loop playsinline></audio>
   <canvas id="artCanvas" aria-hidden="true"></canvas>
   <div id="cursorGlow" aria-hidden="true"></div>
 
@@ -1758,9 +1757,11 @@ Khánh</textarea>
         resizeTimer = setTimeout(startOrganicArt, 260);
       });
 
-      /* ===== 3. Native Soft Background Music (./music.mp3) + Word-by-Word Synced Calligraphy Lyrics ===== */
-      const TARGET_VOLUME = 0.7; // Baked -6dB in music.mp3 (~35-40% quieter on iOS too) + gentle 0.7x on desktop/Android
-      const bgAudio = document.getElementById("bgAudio");
+      /* ===== 3. Web Audio API Soft Music (./music.mp3) + Word-by-Word Synced Calligraphy Lyrics ===== */
+      // Uses fetch() + AudioContext + GainNode so iOS Safari works without HTTP 206 Range headers
+      // AND obeys real software volume reduction on iPhone Safari.
+      const MUSIC_URL = "./music.mp3";
+      const TARGET_GAIN = 0.42; // ~ -7.5dB gentle volume on original 2.36MB music.mp3 (works on iPhone Safari too)
       const btnMusic = document.getElementById("btnMusic");
       const avatarRing = document.getElementById("avatarRing");
       const lyricDrawer = document.getElementById("lyricDrawer");
@@ -1782,12 +1783,101 @@ Khánh</textarea>
         { t: 55.9, end: 58.7, text: "Để anh hát cho em những giai điệu ngân vang" }
       ];
 
+      let audioCtx = null;
+      let gainNode = null;
+      let sourceNode = null;
+      let audioBuffer = null;
+      let rawAudioPromise = null;
+      let decodePromise = null;
       let isPlaying = false;
+      let isLoading = false;
       let userPaused = false;
+      let startedAtCtx = 0;
+      let pausedAtSec = 0;
       let activeLineIdx = -1;
       let lyricRafTimer = null;
       let lyricRenderTimer = null;
-      let fadeTimer = null;
+      let unlockArmed = false;
+
+      // Pre-fetch raw MP3 bytes immediately on load (normal HTTP 200 GET, zero AudioContext hang)
+      rawAudioPromise = fetch(MUSIC_URL)
+        .then((res) => {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .catch(() => null);
+
+      function stopNodeSafely(node) {
+        if (!node) return;
+        try { node.onended = null; node.stop(); } catch (e) {}
+        try { node.disconnect(); } catch (e) {}
+      }
+
+      function getPlaybackSeconds() {
+        if (!audioBuffer) return 0;
+        if (!isPlaying || !audioCtx) return pausedAtSec % audioBuffer.duration;
+        return Math.max(0, audioCtx.currentTime - startedAtCtx) % audioBuffer.duration;
+      }
+
+      function ensureAudioContext() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          audioCtx = new Ctx();
+          gainNode = audioCtx.createGain();
+          gainNode.gain.setValueAtTime(0.001, audioCtx.currentTime);
+          gainNode.connect(audioCtx.destination);
+          audioCtx.onstatechange = () => {
+            if (!audioCtx) return;
+            if ((audioCtx.state === "interrupted" || audioCtx.state === "suspended") && isPlaying) {
+              pausedAtSec = getPlaybackSeconds();
+              const dying = sourceNode;
+              sourceNode = null;
+              stopNodeSafely(dying);
+              setMusicUI(false);
+            }
+          };
+        }
+        if (navigator.audioSession) {
+          try { navigator.audioSession.type = "playback"; } catch (e) {}
+        }
+        return audioCtx;
+      }
+
+      function decodeMp3(ctx, arrayBuf) {
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const ok = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+          const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+          const copy = arrayBuf.slice(0);
+          try {
+            const p = ctx.decodeAudioData(copy, ok, fail);
+            if (p && typeof p.then === "function") p.then(ok, fail);
+          } catch (e) {
+            fail(e);
+          }
+        });
+      }
+
+      async function ensureBuffer(ctx) {
+        if (audioBuffer) return audioBuffer;
+        if (!decodePromise) {
+          decodePromise = (async () => {
+            let raw = await rawAudioPromise;
+            if (!raw) {
+              const res = await fetch(MUSIC_URL);
+              if (!res.ok) throw new Error("HTTP " + res.status);
+              raw = await res.arrayBuffer();
+            }
+            audioBuffer = await decodeMp3(ctx, raw);
+            return audioBuffer;
+          })().catch((err) => {
+            decodePromise = null;
+            throw err;
+          });
+        }
+        return decodePromise;
+      }
 
       function renderWordByWord(lineObj, isHint) {
         clearTimeout(lyricRenderTimer);
@@ -1815,12 +1905,12 @@ Khánh</textarea>
               if (isHint || isPlaying) lyricText.classList.add("visible");
             });
           });
-        }, 120);
+        }, 110);
       }
 
       function syncLyrics() {
-        if (!isPlaying || !bgAudio) return;
-        const sec = bgAudio.currentTime || 0;
+        if (!isPlaying || !audioBuffer) return;
+        const sec = getPlaybackSeconds();
         let idx = 0;
         for (let i = 0; i < LYRICS.length; i++) {
           if (sec >= LYRICS[i].t) idx = i;
@@ -1831,22 +1921,9 @@ Khánh</textarea>
         }
       }
 
-      function fadeAudioIn() {
-        clearInterval(fadeTimer);
-        try {
-          let vol = 0.12;
-          bgAudio.volume = vol;
-          fadeTimer = setInterval(() => {
-            if (!isPlaying) { clearInterval(fadeTimer); return; }
-            vol = Math.min(TARGET_VOLUME, vol + 0.08);
-            bgAudio.volume = vol;
-            if (vol >= TARGET_VOLUME) clearInterval(fadeTimer);
-          }, 90);
-        } catch (e) {}
-      }
-
       function setMusicUI(playing) {
         isPlaying = playing;
+        isLoading = false;
         btnMusic.classList.remove("is-loading");
         btnMusic.classList.toggle("is-playing", playing);
         btnMusic.setAttribute("aria-pressed", String(playing));
@@ -1859,9 +1936,8 @@ Khánh</textarea>
           lyricDrawer.classList.add("is-open");
           activeLineIdx = -1;
           syncLyrics();
-          lyricRafTimer = setInterval(syncLyrics, 140);
+          lyricRafTimer = setInterval(syncLyrics, 120);
         } else {
-          clearInterval(fadeTimer);
           activeLineIdx = -1;
           lyricDrawer.classList.remove("is-open");
           lyricText.classList.remove("visible");
@@ -1869,52 +1945,95 @@ Khánh</textarea>
       }
 
       function showAutoplayHint() {
-        if (isPlaying || userPaused) return;
+        if (isPlaying || isLoading || userPaused) return;
         lyricDrawer.classList.add("is-open");
         renderWordByWord({ text: "Chạm nhẹ để bật nhạc · 100 Years Love", t: 0, end: 2 }, true);
       }
 
-      function startPlayback() {
-        if (!bgAudio) return Promise.resolve(false);
-        userPaused = false;
-        try {
-          bgAudio.volume = TARGET_VOLUME;
-          const p = bgAudio.play();
-          if (p && typeof p.then === "function") {
-            return p.then(() => {
-              setMusicUI(true);
-              fadeAudioIn();
-              return true;
-            }).catch(() => false);
-          }
-          setMusicUI(true);
-          return Promise.resolve(true);
-        } catch (e) {
+      function startPlayback(fromUserGesture) {
+        if (isPlaying || isLoading) return Promise.resolve(true);
+        const ctx = ensureAudioContext();
+        if (!ctx) {
+          if (fromUserGesture) showToast("Trình duyệt không hỗ trợ phát nhạc");
           return Promise.resolve(false);
         }
+
+        // CRITICAL for iOS Safari: NEVER call ctx.resume() outside a real user gesture,
+        // because Safari suspends that Promise indefinitely and would deadlock isLoading.
+        if (!fromUserGesture && ctx.state !== "running") {
+          return Promise.resolve(false);
+        }
+
+        userPaused = false;
+        isLoading = true;
+        btnMusic.classList.add("is-loading");
+
+        // MUST call ctx.resume() synchronously inside the user gesture for iOS Safari
+        const resumePromise = ctx.state !== "running"
+          ? ctx.resume().catch(() => {})
+          : Promise.resolve();
+
+        return Promise.all([resumePromise, ensureBuffer(ctx)])
+          .then(([, buf]) => {
+            if (userPaused || ctx.state !== "running") {
+              isLoading = false;
+              btnMusic.classList.remove("is-loading");
+              return false;
+            }
+            const oldNode = sourceNode;
+            sourceNode = null;
+            stopNodeSafely(oldNode);
+
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.connect(gainNode);
+
+            const offset = pausedAtSec % buf.duration;
+            const now = ctx.currentTime;
+            gainNode.gain.cancelScheduledValues(now);
+            gainNode.gain.setValueAtTime(0.01, now);
+            gainNode.gain.linearRampToValueAtTime(TARGET_GAIN, now + 0.7);
+
+            src.start(0, offset);
+            sourceNode = src;
+            startedAtCtx = now - offset;
+            setMusicUI(true);
+            return true;
+          })
+          .catch(() => {
+            isLoading = false;
+            btnMusic.classList.remove("is-loading");
+            if (fromUserGesture) showToast("Không tải được tệp music.mp3");
+            return false;
+          });
+      }
+
+      function pausePlayback() {
+        userPaused = true;
+        pausedAtSec = getPlaybackSeconds();
+        const dyingNode = sourceNode;
+        sourceNode = null;
+        if (audioCtx && gainNode && dyingNode) {
+          const now = audioCtx.currentTime;
+          gainNode.gain.cancelScheduledValues(now);
+          gainNode.gain.setValueAtTime(Math.max(0.001, gainNode.gain.value), now);
+          gainNode.gain.linearRampToValueAtTime(0.001, now + 0.14);
+          setTimeout(() => stopNodeSafely(dyingNode), 160);
+        } else {
+          stopNodeSafely(dyingNode);
+        }
+        setMusicUI(false);
       }
 
       function toggleMusic() {
         haptic();
-        if (isPlaying) {
-          userPaused = true;
-          clearInterval(fadeTimer);
-          bgAudio.pause();
-          setMusicUI(false);
+        if (isPlaying || isLoading) {
+          pausePlayback();
         } else {
-          startPlayback().then((ok) => {
-            if (!ok) showToast("Không phát được music.mp3 — kiểm tra tệp trên repo");
-          });
+          startPlayback(true);
         }
       }
-
-      bgAudio.addEventListener("timeupdate", syncLyrics);
-      bgAudio.addEventListener("pause", () => { if (isPlaying) setMusicUI(false); });
-      bgAudio.addEventListener("play", () => { if (!isPlaying) setMusicUI(true); });
-      bgAudio.addEventListener("error", () => {
-        setMusicUI(false);
-        showToast("Chưa tìm thấy tệp music.mp3 cùng thư mục");
-      });
 
       btnMusic.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1931,30 +2050,36 @@ Khánh</textarea>
         }
       });
 
-      /* Try autoplay immediately; if Safari/Chrome blocks unmuted autoplay, unlock on first tap/scroll anywhere */
+      /* Try immediate autoplay only when browser already grants running AudioContext; otherwise unlock on first tap */
       function armFirstTouchUnlock() {
+        if (unlockArmed) return;
+        unlockArmed = true;
         showAutoplayHint();
+        let fired = false;
+        const cleanup = () => {
+          unlockArmed = false;
+          window.removeEventListener("touchend", unlock, true);
+          window.removeEventListener("click", unlock, true);
+          window.removeEventListener("keydown", unlock, true);
+        };
         const unlock = (ev) => {
-          if (userPaused || isPlaying) { cleanup(); return; }
+          if (fired || userPaused || isPlaying || isLoading) { cleanup(); return; }
           if (ev.target && ev.target.closest && (ev.target.closest("#btnMusic") || ev.target.closest("#avatarRing"))) {
             cleanup();
             return;
           }
-          startPlayback().then((ok) => {
-            if (ok) cleanup();
+          fired = true;
+          cleanup();
+          startPlayback(true).then((ok) => {
+            if (!ok && !userPaused) armFirstTouchUnlock();
           });
         };
-        const cleanup = () => {
-          window.removeEventListener("pointerdown", unlock, true);
-          window.removeEventListener("touchstart", unlock, true);
-          window.removeEventListener("keydown", unlock, true);
-        };
-        window.addEventListener("pointerdown", unlock, { capture: true, passive: true });
-        window.addEventListener("touchstart", unlock, { capture: true, passive: true });
-        window.addEventListener("keydown", unlock, { capture: true, passive: true });
+        window.addEventListener("touchend", unlock, true);
+        window.addEventListener("click", unlock, true);
+        window.addEventListener("keydown", unlock, true);
       }
 
-      startPlayback().then((ok) => {
+      startPlayback(false).then((ok) => {
         if (!ok) armFirstTouchUnlock();
       });
 
